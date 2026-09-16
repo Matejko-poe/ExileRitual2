@@ -431,8 +431,9 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         }
     }
 
-    private DeferredFavour LedgerEntry(string name, int cost) =>
-        _deferred.Where(d => d.Name == name && (d.Cost == 0 || d.Cost >= cost))
+    private DeferredFavour LedgerEntry(int key, string name, int cost) =>
+        (key != 0 ? _deferred.FirstOrDefault(d => d.Key == key) : null)
+        ?? _deferred.Where(d => d.Name == name && (d.Cost == 0 || d.Cost >= cost))
             .OrderBy(d => d.Cost == 0 ? int.MaxValue : d.Cost - cost)
             .FirstOrDefault();
 
@@ -473,7 +474,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             {
                 if (!_lastPurchasable.TryGetValue(row.Key, out source))
                 {
-                    var known = LedgerEntry(row.Name, 0);
+                    var known = LedgerEntry(row.Key, row.Name, 0);
                     if (known == null)
                     {
                         known = new DeferredFavour
@@ -486,7 +487,8 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                         _deferredDirty = true;
                     }
 
-                    _deferredDirty |= known.Value != row.Value;
+                    _deferredDirty |= known.Value != row.Value || known.Name != row.Name;
+                    known.Name = row.Name;
                     known.Value = row.Value;
                     known.Key = row.Key;
                     continue;
@@ -501,7 +503,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                     continue;
             }
 
-            var entry = LedgerEntry(source.Name, source.Cost);
+            var entry = LedgerEntry(row.Key, row.Name, source.Cost);
 
             if (entry == null)
             {
@@ -509,7 +511,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 var seed = Math.Max(0, (source.BaseCost - source.Cost) / step);
                 entry = new DeferredFavour
                 {
-                    Name = source.Name,
+                    Name = row.Name,
                     Defers = justDeferred ? seed + 1 : Math.Max(1, seed),
                 };
                 _deferred.Add(entry);
@@ -523,8 +525,9 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 _deferredDirty = true;
             }
 
-            _deferredDirty |= entry.Cost != source.Cost || entry.Value != source.Value;
+            _deferredDirty |= entry.Cost != source.Cost || entry.Value != source.Value || entry.Name != row.Name;
 
+            entry.Name = row.Name;
             entry.Cost = source.Cost;
             entry.Value = source.Value;
             entry.Key = row.Key;
@@ -1627,8 +1630,8 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
         var value = price != null && item != null ? price(item) : 0;
 
-        var ready = name != "?"
-                    && (mods?.ItemRarity != ItemRarity.Unique || !string.IsNullOrEmpty(mods.UniqueName));
+        var ready = mods != null && name != "?"
+                    && (mods.ItemRarity != ItemRarity.Unique || !string.IsNullOrEmpty(mods.UniqueName));
 
         return (name, colour, value, ready);
     }
