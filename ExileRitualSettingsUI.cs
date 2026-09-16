@@ -200,6 +200,7 @@ public partial class ExileRitual
                 && confirmed)
             {
                 _deferred.Clear();
+                ForgetKeys();
                 _deferredDirty = true;
                 changed = true;
             }

@@ -28,7 +28,7 @@ namespace ExileRitual;
 
 public readonly record struct FavourRow(
     int Slot, int Key, string Name, Color Colour, int Cost, int BaseCost, RitualPrepaidState PrepaidState,
-    int Fee, double Value, bool Flagged, bool CanDefer, bool Selected);
+    int Fee, double Value, bool Flagged, bool CanDefer, bool Selected, bool Offered);
 
 public class DeferredFavour
 {
@@ -459,7 +459,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             if (_favours == null || row.Slot < 0 || row.Slot >= _favours.Length || !_favours[row.Slot].Ready)
                 continue;
 
-            if (row.Cost < 0 && row.PrepaidState == RitualPrepaidState.None)
+            if (!row.Offered)
             {
                 if (row.Key != 0 && _deferred.RemoveAll(d => d.Key == row.Key) > 0)
                     _deferredDirty = true;
@@ -1004,6 +1004,8 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
     private void DrawAnnotations(List<NormalInventoryItem> items, FavourRow[] rows, int tribute)
     {
+        var deferring = DeferMode();
+
         using (Graphics.SetTextScale(Settings.CostScale))
         {
             foreach (var row in rows)
@@ -1016,13 +1018,14 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 if (Settings.ShowHighlights && row.Flagged)
                     Graphics.DrawFrame(rect, Settings.HighlightColor, Settings.HighlightThickness);
 
-                if (!Settings.ShowCostStamps || row.Cost < 0)
+                if (!Settings.ShowCostStamps || row.Cost < 0 || (deferring && !row.CanDefer))
                     continue;
 
-                var text = row.Cost.ToString("N0");
+                var stamp = deferring ? row.Fee : row.Cost;
+                var text = stamp.ToString("N0");
                 var pos = new Vector2(rect.Center.X, rect.Bottom - Graphics.MeasureText(text).Y);
 
-                Graphics.DrawTextWithBackground(text, pos, CostColour(row.Cost, tribute),
+                Graphics.DrawTextWithBackground(text, pos, CostColour(stamp, tribute),
                     FontAlign.Center, Settings.Background);
             }
         }
@@ -1630,8 +1633,8 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
         var value = price != null && item != null ? price(item) : 0;
 
-        var ready = mods != null && name != "?"
-                    && (mods.ItemRarity != ItemRarity.Unique || !string.IsNullOrEmpty(mods.UniqueName));
+        var ready = name != "?"
+                    && (mods?.ItemRarity != ItemRarity.Unique || !string.IsNullOrEmpty(mods.UniqueName));
 
         return (name, colour, value, ready);
     }
@@ -1673,6 +1676,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                     _favours[i].Raw,
                     false,
                     false,
+                    false,
                     false));
                 continue;
             }
@@ -1693,7 +1697,8 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 value,
                 !notPurchasable && canDefer && value >= Settings.MinDeferValue && Settings.MinDeferValue > 0,
                 canDefer,
-                record.Selected != 0));
+                record.Selected != 0,
+                true));
         }
 
         if (Settings.SortByValue)
