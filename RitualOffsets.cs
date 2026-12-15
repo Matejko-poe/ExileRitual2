@@ -9,7 +9,7 @@ public static class RitualOffsets
     public const int ServerDataToContext = 0x60;
 
     // context -> RitualStateOffsets, 0 when no ritual is running
-    public const int ContextToRitual = 0x8550;
+    public const int ContextToRitual = 0x88C8;
 
     // InventoryItemView -> the reward's server inventory item id, the offer record key. 0 is never valid
     public const int ItemElementToOfferKey = 0x748;
@@ -34,6 +34,9 @@ public static class RitualOffsets
 
     // RitualWindow -> the audience progress bar
     public const int WindowToDeferBar = 0x380;
+
+    // audience bar element -> its fill as a 0..1 float; times the 30000 goal is the tribute offered so far
+    public const int DeferBarToFill = 0x308;
 
     // context -> the offered tribute pool, separate from the ritual state
     public const int ContextToOfferedPool = 0x1B0;

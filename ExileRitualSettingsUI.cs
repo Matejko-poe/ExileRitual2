@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Numerics;
 using ExileImGui2;
-using ImGuiNET;
 
 namespace ExileRitual;
 
@@ -135,11 +134,13 @@ public partial class ExileRitual
                 ref Settings.RitualIconIndex, ref Settings.RitualIconTint, ref Settings.RitualIconSize);
             ImGui.SameLine();
             ImGui.TextUnformatted("Not yet run");
+            changed |= Controls.SliderInt("Not-yet-run icon size", ref Settings.RitualIconSize, 8, 128);
 
             changed |= Controls.IconPicker("ritualdoneicon", IconSheets, ref Settings.RitualDoneIconSheet,
                 ref Settings.RitualDoneIconIndex, ref Settings.RitualDoneIconTint, ref Settings.RitualDoneIconSize);
             ImGui.SameLine();
             ImGui.TextUnformatted("Completed");
+            changed |= Controls.SliderInt("Completed icon size", ref Settings.RitualDoneIconSize, 8, 128);
         }
 
         return changed;

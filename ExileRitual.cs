@@ -21,7 +21,6 @@ using ExileCore2.Shared.Helpers;
 using ExileImGui2;
 using GameOffsets2.Native;
 using Humanizer;
-using ImGuiNET;
 using Newtonsoft.Json;
 
 namespace ExileRitual;
@@ -280,8 +279,82 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
     private const int AudienceGoal = 30000;
 
+    // Anything above this is a stale-offset read, not a real tribute count.
+    private const int MaxOfferedSane = 1_000_000;
+
+    // The audience bar shows "x / 30000" itself, which survives patches; the raw memory offset does not.
+    private int OfferedFromBarFill()
+    {
+        try
+        {
+            var bar = Button(RitualOffsets.WindowToDeferBar);
+            if (bar == null || bar.Address == 0)
+                return -1;
+
+            var fill = GameController.Memory.Read<float>(bar.Address + RitualOffsets.DeferBarToFill);
+            if (float.IsNaN(fill) || fill < 0f || fill > 2f)
+                return -1;
+
+            return (int)MathF.Round(fill * AudienceGoal);
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    private int OfferedFromBarText()
+    {
+        try
+        {
+            var bar = Button(RitualOffsets.WindowToDeferBar);
+            if (bar == null)
+                return -1;
+
+            var texts = new List<string>();
+            void Collect(Element e, int depth)
+            {
+                if (e == null || depth > 3)
+                    return;
+                if (!string.IsNullOrWhiteSpace(e.Text))
+                    texts.Add(e.Text);
+                if (!string.IsNullOrWhiteSpace(e.Tooltip?.Text))
+                    texts.Add(e.Tooltip.Text);
+                var children = e.Children;
+                if (children == null)
+                    return;
+                foreach (var c in children)
+                    Collect(c, depth + 1);
+            }
+
+            Collect(bar, 0);
+
+            foreach (var t in texts)
+            {
+                var m = Regex.Match(t, @"(\d[\d\s.,\u00A0\u202F]*)\s*/\s*[\d\s.,\u00A0\u202F]+");
+                if (!m.Success)
+                    continue;
+                var digits = Regex.Replace(m.Groups[1].Value, @"\D", "");
+                if (int.TryParse(digits, out var v) && v >= 0 && v <= MaxOfferedSane)
+                    return v;
+            }
+        }
+        catch
+        {
+            // fall through to the offset read
+        }
+
+        return -1;
+    }
+
     private int OfferedTribute()
     {
+        var fromBar = OfferedFromBarFill();
+        if (fromBar < 0)
+            fromBar = OfferedFromBarText();
+        if (fromBar >= 0)
+            return fromBar;
+
         try
         {
             var context = Context();
@@ -295,7 +368,10 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 return 0;
 
             var offered = mem.Read<int>(pool + RitualOffsets.OfferedPoolToTribute);
-            return offered >= 0 ? offered : 0;
+            if (offered < 0 || offered > MaxOfferedSane)
+                return 0;
+
+            return offered;
         }
         catch
         {
@@ -1523,9 +1599,10 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         ImGui.Begin("##exileritualarm", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove
             | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing
             | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse);
-        ImGui.SetWindowFontScale(Settings.BannerScale);
+        ImGui.PushFont(null, ImGui.GetStyle().FontSizeBase * Settings.BannerScale);
         if (ImGui.Button(label, button))
             Arm();
+        ImGui.PopFont();
         ImGui.End();
         ImGui.PopStyleVar();
     }
