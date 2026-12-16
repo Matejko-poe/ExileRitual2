@@ -84,6 +84,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         _rerollStatus = new TimeCache<string>(RerollStatus, 250);
         _altars = new TimeCache<(Vector2 Grid, bool Done)[]>(ScanAltars, 1000);
         LoadDeferred();
+        LoadStats();
         Graphics.InitImage(MapIconsFile);
         return true;
     }
@@ -154,6 +155,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
         _rows = rows;
         _autoStatus = AutoStatus();
+        TraceAuto();
 
         if (_items != null && !_ritualOpen)
         {
@@ -170,7 +172,10 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         else if (_rows.Length > 0)
         {
             TrackDeferred();
+            TrackSeen();
         }
+
+        FlushStats();
 
         if (_deferredDirty && !_armed && DateTime.UtcNow - _deferredSaved >= TimeSpan.FromSeconds(2))
             SaveDeferred();
@@ -214,11 +219,29 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
         if (_deferredDirty)
             SaveDeferred();
+        if (_statsDirty)
+            SaveStats();
     }
 
     #region ritual memory
 
     private bool _readFailureLogged;
+
+    private string _lastTrace = "";
+
+    // One log line per automation phase or status change, with the tribute at that moment, so a run can be replayed from the HUD log.
+    private void TraceAuto()
+    {
+        if (!_armed && !_autoEnded)
+            return;
+
+        var line = $"{_autoPhase} | {_autoStatus} | cycle {_cycle} | tribute {_tribute:N0} | defer mode {DeferMode()}";
+        if (line == _lastTrace)
+            return;
+
+        _lastTrace = line;
+        LogMessage($"[ExileRitual] auto: {line}");
+    }
 
     private void LogReadFailure(string what)
     {
@@ -813,7 +836,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     }
 
     private bool Floored(FavourRow row) =>
-        row.Cost >= 0 && !row.CanDefer && row.Value >= Settings.MinDeferValue && Settings.MinDeferValue > 0;
+        row.Cost >= 0 && !row.CanDefer && row.Value >= Settings.MinBuyValue && Settings.MinBuyValue > 0;
 
     private bool CursorBusy() =>
         GameController.IngameState.IngameUi.Cursor?.Action is not (null or MouseActionType.Free);
@@ -905,11 +928,16 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         if (!_rows.Any(r => r.Selected))
             return true;
 
+        var selected = _rows.Where(r => r.Selected).ToArray();
         if (!await ClickElement(RitualOffsets.WindowToPrimaryAction))
             return false;
 
-        return await WaitUntil(
-            () => WindowLive() && _rows.Length > 0 && !_rows.Any(r => r.Selected), ActionTimeoutMs);
+        if (!await WaitUntil(
+                () => WindowLive() && _rows.Length > 0 && !_rows.Any(r => r.Selected), ActionTimeoutMs))
+            return false;
+
+        RecordDeferred(selected);
+        return true;
     }
 
     private static int DeferCost(FavourRow[] rows) => rows.Where(r => r.Flagged).Sum(r => r.Fee);
@@ -925,20 +953,39 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         return _tribute - defer < RerollCost() + Reserve(defer);
     }
 
+    // Set when Buy declined an item because the live price is above the live tribute (prices rise after each
+    // purchase), as opposed to a click that did not land.
+    private bool _buySkipped;
+
     private async SyncTask<bool> Buy(FavourRow row)
     {
+        _buySkipped = false;
         for (var attempt = 0; attempt < ActionAttempts; attempt++)
         {
             if (!_armed)
                 return false;
 
+            var live = _rows.Where(r => r.Key == row.Key).Cast<FavourRow?>().FirstOrDefault();
+            if (live == null || live.Value.Cost < 0)
+                return true; // already gone
+
+            if (live.Value.Cost > _tribute)
+            {
+                _buySkipped = true;
+                return false;
+            }
+
             var item = ItemFor(row.Key);
             if (item == null)
                 return false;
 
+            var paid = live.Value;
             await ClickAt(item.GetClientRect().Center, ctrl: true);
             if (await WaitUntil(() => WindowLive() && !_rows.Any(r => r.Key == row.Key && r.Cost >= 0), ActionTimeoutMs))
+            {
+                RecordBought(paid);
                 return true;
+            }
 
             if (CursorBusy())
                 return false;
@@ -953,18 +1000,24 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         owed = Math.Max(0, owed - (Settings.Automation.UseOfferedTribute ? OfferedHeadroom() : 0));
         var budget = _tribute;
         foreach (var row in _rows
-                     .Where(r => r.Cost >= 0 && r.Value >= Settings.MinDeferValue && Settings.MinDeferValue > 0)
+                     .Where(r => r.Cost >= 0 && r.Value >= Settings.MinBuyValue && Settings.MinBuyValue > 0)
                      .OrderByDescending(r => r.Value).ThenBy(r => r.Cost).ToArray())
         {
             if (!_armed)
                 return false;
 
             var fee = owed > 0 && row.Flagged ? row.Fee : 0;
-            if (row.Cost + owed - fee > budget)
+            LogMessage($"[ExileRitual] spend: {row.Name} worth {row.Value:N0}ex costs {row.Cost:N0}, tribute {_tribute:N0}, owed {owed:N0} -> {(row.Cost + owed - fee > _tribute ? "too expensive" : "buying")}");
+            var liveCost = _rows.Where(r => r.Key == row.Key).Select(r => r.Cost).DefaultIfEmpty(-1).First();
+            if (liveCost < 0 || liveCost + owed - fee > _tribute)
                 continue;
 
             if (!await Buy(row))
+            {
+                if (_buySkipped)
+                    continue;
                 return false;
+            }
 
             budget -= row.Cost;
             owed = Math.Max(0, owed - fee);
@@ -987,7 +1040,11 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 continue;
 
             if (!await Buy(row))
+            {
+                if (_buySkipped)
+                    continue;
                 return false;
+            }
 
             if (CursorBusy())
                 return false;
@@ -1011,8 +1068,19 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     private async SyncTask<bool> FinishRun()
     {
         _autoPhase = "DONE";
-        if (Settings.Automation.OnFinish == RitualFinishAction.OfferToKing && !DeferMode() && KingAvailable())
-            await ClickElement(RitualOffsets.WindowToPrimaryAction);
+        var offerToKing = Settings.Automation.OnFinish == RitualFinishAction.OfferToKing;
+        var deferOn = DeferMode();
+        var kingVisible = KingAvailable();
+        var offeredBefore = OfferedTribute();
+        var tributeBefore = _tribute;
+        LogMessage($"[ExileRitual] finish: offerToKing={offerToKing} deferMode={deferOn} kingButton={kingVisible} tribute={tributeBefore:N0} offered={offeredBefore:N0}");
+
+        if (offerToKing && !deferOn && kingVisible)
+        {
+            var clicked = await ClickElement(RitualOffsets.WindowToPrimaryAction);
+            await WaitUntil(() => OfferedTribute() != offeredBefore || _tribute != tributeBefore, 2000);
+            LogMessage($"[ExileRitual] finish: clicked={clicked} tribute {tributeBefore:N0} -> {_tribute:N0}, offered {offeredBefore:N0} -> {OfferedTribute():N0}, window open={WindowLive()}");
+        }
 
         _armed = false;
         _autoEnded = true;
@@ -1045,7 +1113,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             if (!await SetDeferMode(false))
                 return Stop("defer mode did not turn off");
 
-            if (!KingAvailable() && FinalCycle() && !await Spend(DeferCost(_rows)))
+            if (!await Spend(DeferCost(_rows)))
                 return Stop("a surplus purchase did not land");
 
             var before = _tribute;
@@ -1070,7 +1138,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 && GateOpen(_tribute, RerollsLeft(), RerollCost(), Reserve()) && await Reroll())
                 continue;
 
-            if (!KingAvailable() && !await Spend(0))
+            if (!await Spend(0))
                 return Stop("a surplus purchase did not land");
 
             return await FinishRun();

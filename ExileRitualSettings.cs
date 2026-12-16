@@ -72,6 +72,7 @@ public class ExileRitualSettings : ISettings
     public float TributeRounding = 4f;
 
     public float MinDeferValue = 75f;
+    public float MinBuyValue = 75f;
     public bool PatientDevotion = true;
 
     public AutomationSettings Automation = new AutomationSettings();
@@ -109,3 +110,4 @@ public class AutomationSettings
     public string StopItems = "Mageblood\nHeadhunter\nKalandra's Touch";
     public float HumanizerSpeed = 100f;
 }
+

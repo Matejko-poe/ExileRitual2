@@ -13,7 +13,8 @@ public partial class ExileRitual
             ExileImGui2.Windows.TabBar("exileritual",
                 ("Overlays", Overlays),
                 ("Deferral", Deferral),
-                ("Automation", Automation));
+                ("Automation", Automation),
+                ("Stats", StatsTab));
         }
         catch (Exception e)
         {
@@ -149,6 +150,9 @@ public partial class ExileRitual
     private bool Deferral()
     {
         var changed = Controls.SliderFloat("Minimum value to defer (ex)", ref Settings.MinDeferValue, 0f, 500f, null, "%.1f");
+        Controls.Tip("Favours worth at least this much get flagged and deferred. 0 turns deferring off.");
+        changed |= Controls.SliderFloat("Minimum value to buy (ex)", ref Settings.MinBuyValue, 0f, 500f, null, "%.1f");
+        Controls.Tip("Favours worth at least this much get bought (ctrl+click) when they can no longer be deferred, and with leftover tribute on the last cycle. 0 turns buying off.");
         changed |= ImGui.Checkbox("Patient Devotion (-50% defer cost)", ref Settings.PatientDevotion);
         ImGui.TextUnformatted($"Reduction: {DeferReduction()}%");
         if (_mapDeferCost != 0)
