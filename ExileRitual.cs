@@ -278,6 +278,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     }
 
     private const int AudienceGoal = 30000;
+    private int _lastOffered = -1;
 
     // Anything above this is a stale-offset read, not a real tribute count.
     private const int MaxOfferedSane = 1_000_000;
@@ -353,7 +354,11 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         if (fromBar < 0)
             fromBar = OfferedFromBarText();
         if (fromBar >= 0)
-            return fromBar;
+            return _lastOffered = fromBar;
+
+        // The bar only exists while the ritual window is open; keep the last value seen so the settings stay useful.
+        if (_lastOffered >= 0)
+            return _lastOffered;
 
         try
         {

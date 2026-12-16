@@ -30,7 +30,7 @@ public static class RitualOffsets
     public const int WindowToPrimaryAction = 0x390;
 
     // VendorInventory -> nonzero byte while defer mode is on
-    public const int InventoryToDeferMode = 0x7C8;
+    public const int InventoryToDeferMode = 0x738;
 
     // RitualWindow -> the audience progress bar
     public const int WindowToDeferBar = 0x380;
