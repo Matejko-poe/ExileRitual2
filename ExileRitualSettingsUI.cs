@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Numerics;
 using ExileImGui2;
-using ImGuiNET;
 
 namespace ExileRitual;
 

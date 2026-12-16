@@ -21,7 +21,6 @@ using ExileCore2.Shared.Helpers;
 using ExileImGui2;
 using GameOffsets2.Native;
 using Humanizer;
-using ImGuiNET;
 using Newtonsoft.Json;
 
 namespace ExileRitual;
@@ -34,6 +33,7 @@ public class DeferredFavour
 {
     public string Name { get; set; }
     public int Cost { get; set; }
+    public int BaseCost { get; set; }
     public double Value { get; set; }
     public int Defers { get; set; }
     [JsonIgnore] public int Key { get; set; }
@@ -41,6 +41,7 @@ public class DeferredFavour
 
 public class DeferredLedger
 {
+    public string League { get; set; }
     public List<DeferredFavour> Favours { get; set; } = new List<DeferredFavour>();
 }
 
@@ -212,6 +213,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         _altars = new TimeCache<(Vector2 Grid, bool Done)[]>(ScanAltars, 1000);
         _mapDeferCost = 0;
         RefreshRates();
+        ScopeLedgerToLeague();
 
         if (_deferredDirty)
             SaveDeferred();
@@ -280,28 +282,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
     private const int AudienceGoal = 30000;
 
-    private int OfferedTribute()
-    {
-        try
-        {
-            var context = Context();
-            if (context == 0)
-                return 0;
-
-            var mem = GameController.Memory;
-
-            var pool = mem.Read<long>(context + RitualOffsets.ContextToOfferedPool);
-            if (pool == 0)
-                return 0;
-
-            var offered = mem.Read<int>(pool + RitualOffsets.OfferedPoolToTribute);
-            return offered >= 0 ? offered : 0;
-        }
-        catch
-        {
-            return 0;
-        }
-    }
+    private int OfferedTribute() => GameController?.IngameState?.ServerData?.RitualTributeOffered ?? 0;
 
     private const ushort RoyalLenience = 17452;
     private const int OfferedDeferralMultiplier = 6;
@@ -392,6 +373,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     private readonly HashSet<int> _flipsCounted = new HashSet<int>();
     private HashSet<int> _lastKeys = new HashSet<int>();
     private int _lastRows;
+    private string _ledgerLeague;
     private bool _deferredDirty;
     private DateTime _deferredSaved = DateTime.MinValue;
 
@@ -408,6 +390,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             if (ledger == null)
                 return;
 
+            _ledgerLeague = ledger.League;
             _deferred = ledger.Favours ?? new List<DeferredFavour>();
             _deferred.RemoveAll(d => string.IsNullOrEmpty(d.Name) || d.Name == "?");
         }
@@ -424,17 +407,32 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         try
         {
             File.WriteAllText(DeferredPath,
-                JsonConvert.SerializeObject(new DeferredLedger { Favours = _deferred }));
+                JsonConvert.SerializeObject(new DeferredLedger { League = _ledgerLeague, Favours = _deferred }));
         }
         catch
         {
         }
     }
 
-    private DeferredFavour LedgerEntry(int key, string name, int cost) =>
+    private void ScopeLedgerToLeague()
+    {
+        var league = GameController?.IngameState?.ServerData?.League;
+        if (string.IsNullOrEmpty(league) || league == _ledgerLeague)
+            return;
+
+        if (_ledgerLeague != null)
+            _deferred.Clear();
+
+        _ledgerLeague = league;
+        _deferredDirty = true;
+    }
+
+    private DeferredFavour LedgerEntry(int key, string name, int baseCost, int cost) =>
         (key != 0 ? _deferred.FirstOrDefault(d => d.Key == key) : null)
-        ?? _deferred.Where(d => d.Name == name && (d.Cost == 0 || d.Cost >= cost))
-            .OrderBy(d => d.Cost == 0 ? int.MaxValue : d.Cost - cost)
+        ?? _deferred.Where(d => d.Key == 0 && d.Name == name &&
+                                (baseCost == 0 || d.BaseCost == 0 || d.BaseCost == baseCost))
+            .OrderBy(d => d.BaseCost == 0)
+            .ThenBy(d => Math.Abs(d.Cost - cost))
             .FirstOrDefault();
 
     private void ForgetKeys()
@@ -474,7 +472,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             {
                 if (!_lastPurchasable.TryGetValue(row.Key, out source))
                 {
-                    var known = LedgerEntry(row.Key, row.Name, 0);
+                    var known = LedgerEntry(row.Key, row.Name, 0, 0);
                     if (known == null)
                     {
                         known = new DeferredFavour
@@ -503,7 +501,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                     continue;
             }
 
-            var entry = LedgerEntry(row.Key, row.Name, source.Cost);
+            var entry = LedgerEntry(row.Key, row.Name, source.BaseCost, source.Cost);
 
             if (entry == null)
             {
@@ -525,10 +523,12 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 _deferredDirty = true;
             }
 
-            _deferredDirty |= entry.Cost != source.Cost || entry.Value != source.Value || entry.Name != row.Name;
+            _deferredDirty |= entry.Cost != source.Cost || entry.BaseCost != source.BaseCost ||
+                              entry.Value != source.Value || entry.Name != row.Name;
 
             entry.Name = row.Name;
             entry.Cost = source.Cost;
+            entry.BaseCost = source.BaseCost;
             entry.Value = source.Value;
             entry.Key = row.Key;
         }
@@ -561,17 +561,26 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         }
     }
 
-    private bool DeferMode()
+    private bool? DeferMode()
     {
         try
         {
             var inventory = GameController.IngameState.IngameUi.RitualWindow?.InventoryElement;
-            return inventory != null &&
-                   GameController.Memory.Read<byte>(inventory.Address + RitualOffsets.InventoryToDeferMode) != 0;
+            var label = Button(RitualOffsets.WindowToPrimaryAction)?.Children?.FirstOrDefault()?.Text;
+            if (inventory == null || label == null)
+                return null;
+
+            var flag = GameController.Memory.Read<byte>(inventory.Address + RitualOffsets.InventoryToDeferMode);
+            if (flag == 1 && label.Equals("defer item", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (flag == 0 && label.Equals("offer tribute to the king", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return null;
         }
         catch
         {
-            return false;
+            return null;
         }
     }
 
@@ -735,7 +744,8 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         row.Cost >= 0 && !row.CanDefer && row.Value >= Settings.MinDeferValue && Settings.MinDeferValue > 0;
 
     private bool CursorBusy() =>
-        GameController.IngameState.IngameUi.Cursor?.Action is not (null or MouseActionType.Free);
+        GameController.IngameState.ServerData?.PlayerInventories?
+            .FirstOrDefault(holder => holder?.TypeId == InventoryNameE.Cursor1)?.Inventory?.ItemCount > 0;
 
     private bool WindowLive() =>
         GameController.IngameState.IngameUi.RitualWindow is { IsVisible: true, Items: { Count: > 0 } };
@@ -772,10 +782,11 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         _autoPhase = "DEFER MODE";
         for (var attempt = 0; attempt < ActionAttempts; attempt++)
         {
-            if (DeferMode() == on)
+            var mode = DeferMode();
+            if (mode == on)
                 return true;
 
-            if (!_armed)
+            if (mode == null || !_armed)
                 return false;
 
             if (!await ClickElement(RitualOffsets.WindowToDeferToggle))
@@ -823,6 +834,9 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         _autoPhase = "DEFERRING";
         if (!_rows.Any(r => r.Selected))
             return true;
+
+        if (DeferMode() != true)
+            return false;
 
         if (!await ClickElement(RitualOffsets.WindowToPrimaryAction))
             return false;
@@ -930,7 +944,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     private async SyncTask<bool> FinishRun()
     {
         _autoPhase = "DONE";
-        if (Settings.Automation.OnFinish == RitualFinishAction.OfferToKing && !DeferMode() && KingAvailable())
+        if (Settings.Automation.OnFinish == RitualFinishAction.OfferToKing && DeferMode() == false && KingAvailable())
             await ClickElement(RitualOffsets.WindowToPrimaryAction);
 
         _armed = false;
@@ -969,17 +983,21 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
             var before = _tribute;
 
-            if (!await SetDeferMode(true))
-                return Stop("defer mode did not turn on");
-            if (!await SelectFlagged())
-                return Stop("could not select every flagged favour");
-            if (!await ConfirmDefer())
-                return Stop("the defer did not confirm");
+            if (_rows.Any(r => r.Flagged || r.Selected))
+            {
+                if (!await SetDeferMode(true))
+                    return Stop("defer mode did not turn on");
+                if (!await SelectFlagged())
+                    return Stop("could not select every flagged favour");
+                if (!await ConfirmDefer())
+                    return Stop("the defer did not confirm");
 
-            _maxDeferSpend = Math.Max(_maxDeferSpend, before - _tribute);
+                _maxDeferSpend = Math.Max(_maxDeferSpend, before - _tribute);
 
-            if (!await SetDeferMode(false))
-                return Stop("defer mode did not turn off");
+                if (!await SetDeferMode(false))
+                    return Stop("defer mode did not turn off");
+            }
+
             if (!await BuyFloored())
                 return Stop("a purchase did not land");
 
@@ -1004,7 +1022,7 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
     private void DrawAnnotations(List<NormalInventoryItem> items, FavourRow[] rows, int tribute)
     {
-        var deferring = DeferMode();
+        var deferring = DeferMode() == true;
 
         using (Graphics.SetTextScale(Settings.CostScale))
         {
@@ -1523,9 +1541,10 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         ImGui.Begin("##exileritualarm", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove
             | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing
             | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse);
-        ImGui.SetWindowFontScale(Settings.BannerScale);
+        ImGui.PushFont(ImGui.GetFont(), ImGui.GetStyle().FontSizeBase * Settings.BannerScale);
         if (ImGui.Button(label, button))
             Arm();
+        ImGui.PopFont();
         ImGui.End();
         ImGui.PopStyleVar();
     }

@@ -9,7 +9,7 @@ public static class RitualOffsets
     public const int ServerDataToContext = 0x60;
 
     // context -> RitualStateOffsets, 0 when no ritual is running
-    public const int ContextToRitual = 0x8550;
+    public const int ContextToRitual = 0x88C8;
 
     // InventoryItemView -> the reward's server inventory item id, the offer record key. 0 is never valid
     public const int ItemElementToOfferKey = 0x748;
@@ -30,16 +30,10 @@ public static class RitualOffsets
     public const int WindowToPrimaryAction = 0x390;
 
     // VendorInventory -> nonzero byte while defer mode is on
-    public const int InventoryToDeferMode = 0x7C8;
+    public const int InventoryToDeferMode = 0x738;
 
     // RitualWindow -> the audience progress bar
     public const int WindowToDeferBar = 0x380;
-
-    // context -> the offered tribute pool, separate from the ritual state
-    public const int ContextToOfferedPool = 0x1B0;
-
-    // offered pool -> tribute offered to the king so far, counts toward the audience goal
-    public const int OfferedPoolToTribute = 0x3A50;
 }
 
 public enum RitualPrepaidState : byte

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using ImGuiNET;
+using Hexa.NET.ImGui;
 
 namespace ExileImGui2;
 
@@ -92,7 +92,7 @@ public static class Windows
         try
         {
             // its own scroll, so a tall nav doesn't drag the body's height around with it
-            ImGui.BeginChild("##nav", new Vector2(leftWidth, 0), ImGuiChildFlags.Border);
+            ImGui.BeginChild("##nav", new Vector2(leftWidth, 0), ImGuiChildFlags.Borders);
             for (int i = 0; i < tabs.Length; i++)
             {
                 if (tabs[i].body == null) { ImGui.SeparatorText(tabs[i].label ?? ""); continue; }
@@ -102,7 +102,7 @@ public static class Windows
             _sideTab[id] = cur;
 
             ImGui.SameLine();
-            ImGui.BeginChild("##body", Vector2.Zero, ImGuiChildFlags.Border);
+            ImGui.BeginChild("##body", Vector2.Zero, ImGuiChildFlags.Borders);
             try { return tabs[cur].body(); }
             finally { ImGui.EndChild(); }
         }
@@ -118,13 +118,13 @@ public static class Windows
         ImGui.PushID(id);
         try
         {
-            ImGui.BeginChild("##l", new Vector2(leftWidth, 0), ImGuiChildFlags.Border);
+            ImGui.BeginChild("##l", new Vector2(leftWidth, 0), ImGuiChildFlags.Borders);
             try { left(); }
             finally { ImGui.EndChild(); }
 
             ImGui.SameLine();
 
-            ImGui.BeginChild("##r", new Vector2(0, 0), ImGuiChildFlags.Border);
+            ImGui.BeginChild("##r", new Vector2(0, 0), ImGuiChildFlags.Borders);
             try { right(); }
             finally { ImGui.EndChild(); }
         }
