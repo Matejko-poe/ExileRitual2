@@ -743,10 +743,6 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     private bool Floored(FavourRow row) =>
         row.Cost >= 0 && !row.CanDefer && row.Value >= Settings.MinDeferValue && Settings.MinDeferValue > 0;
 
-    private bool CursorBusy() =>
-        GameController.IngameState.ServerData?.PlayerInventories?
-            .FirstOrDefault(holder => holder?.TypeId == InventoryNameE.Cursor1)?.Inventory?.ItemCount > 0;
-
     private bool WindowLive() =>
         GameController.IngameState.IngameUi.RitualWindow is { IsVisible: true, Items: { Count: > 0 } };
 
@@ -872,9 +868,6 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             await ClickAt(item.GetClientRect().Center, ctrl: true);
             if (await WaitUntil(() => WindowLive() && !_rows.Any(r => r.Key == row.Key && r.Cost >= 0), ActionTimeoutMs))
                 return true;
-
-            if (CursorBusy())
-                return false;
         }
 
         return false;
@@ -901,8 +894,6 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
             budget -= row.Cost;
             owed = Math.Max(0, owed - fee);
-            if (CursorBusy())
-                return false;
         }
 
         return true;
@@ -920,9 +911,6 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
                 continue;
 
             if (!await Buy(row))
-                return false;
-
-            if (CursorBusy())
                 return false;
         }
 
@@ -962,9 +950,6 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             _cycle++;
             if (GameController.IngameState.IngameUi.RitualWindow is not { IsVisible: true })
                 return Stop("ritual window closed");
-
-            if (CursorBusy())
-                return Stop("cursor is holding an item");
 
             var watched = StopItem();
             if (watched != null)
