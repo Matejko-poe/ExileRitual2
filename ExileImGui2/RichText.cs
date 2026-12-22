@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Hexa.NET.ImGui;
 using SColor = System.Drawing.Color;
 
 namespace ExileImGui2;
@@ -75,6 +76,6 @@ public static class RichText
         float thickness = 3f, float rounding = 0f, float expand = 2f)
     {
         var e = new Vector2(expand, expand);
-        dl.AddRect(min - e, max + e, EColor.U32(color), rounding, thickness, ImDrawFlags.None);
+        dl.AddRect(min - e, max + e, EColor.U32(color), rounding, thickness);
     }
 }

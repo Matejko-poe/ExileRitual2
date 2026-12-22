@@ -34,15 +34,6 @@ public static class RitualOffsets
 
     // RitualWindow -> the audience progress bar
     public const int WindowToDeferBar = 0x380;
-
-    // audience bar element -> its fill as a 0..1 float; times the 30000 goal is the tribute offered so far
-    public const int DeferBarToFill = 0x308;
-
-    // context -> the offered tribute pool, separate from the ritual state
-    public const int ContextToOfferedPool = 0x1B0;
-
-    // offered pool -> tribute offered to the king so far, counts toward the audience goal
-    public const int OfferedPoolToTribute = 0x3A50;
 }
 
 public enum RitualPrepaidState : byte

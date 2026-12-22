@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Hexa.NET.ImGui;
 
 namespace ExileImGui2;
 

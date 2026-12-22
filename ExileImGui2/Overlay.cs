@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Numerics;
+using Hexa.NET.ImGui;
 using SColor = System.Drawing.Color;
 
 namespace ExileImGui2;
@@ -222,7 +223,7 @@ public sealed class Overlay
         float thickness = 1f, float radius = 0f)
     {
         if (background.A > 0) dl.AddRectFilled(min, max, EColor.U32(background), radius);
-        if (thickness > 0) dl.AddRect(min, max, EColor.U32(border), radius, thickness, ImDrawFlags.None);
+        if (thickness > 0) dl.AddRect(min, max, EColor.U32(border), radius, thickness);
     }
 
     /// <summary>
@@ -250,7 +251,7 @@ public sealed class Overlay
     {
         var hint = (active || hovered) ? SColor.FromArgb(220, 120, 220, 255) : SColor.FromArgb(120, 120, 220, 255);
         var dl = ImGui.GetForegroundDrawList();
-        dl.AddRect(min, max, EColor.U32(hint), 0f, 1.5f, ImDrawFlags.None);
+        dl.AddRect(min, max, EColor.U32(hint), 0f, 1.5f);
         var grip = EColor.U32(SColor.FromArgb(255, 120, 220, 255));
         if ((edge & ResizeEdge.Right) != 0)
             dl.AddLine(new Vector2(max.X, min.Y), new Vector2(max.X, max.Y), grip, 3f);

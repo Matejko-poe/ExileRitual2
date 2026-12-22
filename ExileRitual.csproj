@@ -11,6 +11,7 @@
     <PathMap>$(MSBuildProjectDirectory)=$(MSBuildProjectName)</PathMap>
     <exilecore2Package Condition="'$(exilecore2Package)' == ''">C:\Exile\ExileCore2</exilecore2Package>
   </PropertyGroup>
+
   <ItemGroup>
     <Reference Include="ExileCore2">
       <HintPath>$(exilecore2Package)\ExileCore2.dll</HintPath>
@@ -21,20 +22,23 @@
       <Private>False</Private>
     </Reference>
     <Reference Include="Hexa.NET.ImGui">
-      <HintPath>$(exileCore2Package)\Hexa.NET.ImGui.dll</HintPath>
+      <HintPath>$(exilecore2Package)\Hexa.NET.ImGui.dll</HintPath>
       <Private>False</Private>
     </Reference>
   </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Hexa.NET.ImGui" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
+
   <ItemGroup>
     <None Remove="assets\treasure.wav" />
     <Content Include="assets\treasure.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-  </ItemGroup>
-  <ItemGroup>
-    <Using Include="Hexa.NET.ImGui" />
   </ItemGroup>
 </Project>
