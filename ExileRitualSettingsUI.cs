@@ -152,7 +152,7 @@ public partial class ExileRitual
         var changed = Controls.SliderFloat("Minimum value to defer (ex)", ref Settings.MinDeferValue, 0f, 500f, null, "%.1f");
         Controls.Tip("Favours worth at least this much get flagged and deferred. 0 turns deferring off.");
         changed |= Controls.SliderFloat("Minimum value to buy (ex)", ref Settings.MinBuyValue, 0f, 500f, null, "%.1f");
-        Controls.Tip("Favours worth at least this much get bought (ctrl+click) when they can no longer be deferred, and with leftover tribute on the last cycle. 0 turns buying off.");
+        Controls.Tip("Favours worth at least this much get bought (ctrl+click) as soon as you can afford them. What you cannot afford is deferred instead. 0 turns buying off.");
         changed |= ImGui.Checkbox("Patient Devotion (-50% defer cost)", ref Settings.PatientDevotion);
         ImGui.TextUnformatted($"Reduction: {DeferReduction()}%");
         if (_mapDeferCost != 0)
@@ -251,6 +251,8 @@ public partial class ExileRitual
         {
             changed |= ImGui.Checkbox("Allow rerolls", ref a.AllowRerolls);
             ImGui.TextDisabled("Off - defer the current screen, then stop");
+            changed |= ImGui.Checkbox("Save tribute for rerolls", ref a.SaveTributeForRerolls);
+            Controls.Tip("On - favours that can still be deferred are bought on the last screen only. Off - they are bought on any screen as soon as you can afford them.");
             changed |= Controls.SliderFloat("Reserve percent of largest defer", ref a.ReservePercent, 0f, 200f, null, "%.0f");
             Controls.Tip("Percent of the biggest cycle defer total seen this run - all flagged favours combined, not one item's fee.");
             changed |= Controls.SliderInt("Reroll cost fallback", ref a.RerollBaseCost, 0, 5000);

@@ -929,6 +929,9 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         _autoPhase = "SPENDING";
         owed = Math.Max(0, owed - (Settings.Automation.UseOfferedTribute ? OfferedHeadroom() : 0));
         var budget = _tribute;
+        if (Settings.MinBuyValue > 0 && !_rows.Any(r => r.Cost >= 0 && r.Value >= Settings.MinBuyValue))
+            LogMessage($"[ExileRitual] spend: nothing worth {Settings.MinBuyValue:N1}ex or more, best on screen {_rows.Select(r => r.Value).DefaultIfEmpty(0).Max():N1}ex");
+
         foreach (var row in _rows
                      .Where(r => r.Cost >= 0 && r.Value >= Settings.MinBuyValue && Settings.MinBuyValue > 0)
                      .OrderByDescending(r => r.Value).ThenBy(r => r.Cost).ToArray())
@@ -982,12 +985,29 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
     {
         _autoPhase = "REROLLING";
         var before = _rows.Select(r => r.Key).OrderBy(k => k).ToArray();
-        if (!await ClickElement(RitualOffsets.WindowToReroll))
-            return false;
+        bool Changed() => WindowLive() && _rows.Length > 0 &&
+                          !_rows.Select(r => r.Key).OrderBy(k => k).SequenceEqual(before);
 
-        return await WaitUntil(
-            () => WindowLive() && _rows.Length > 0 &&
-                  !_rows.Select(r => r.Key).OrderBy(k => k).SequenceEqual(before), ActionTimeoutMs);
+        for (var attempt = 1; attempt <= ActionAttempts; attempt++)
+        {
+            if (!_armed)
+                return false;
+
+            // A late reroll from the previous attempt must not be paid for twice.
+            if (Changed())
+                return true;
+
+            // Logged because a click that never reaches the game leaves no other trace.
+            var point = Button(RitualOffsets.WindowToReroll)?.GetClientRect().Center;
+            LogMessage($"[ExileRitual] reroll: attempt {attempt} at {point}, game focused={GameController.Window.IsForeground()}, overlay has mouse={ImGui.GetIO().WantCaptureMouse}");
+            if (!await ClickElement(RitualOffsets.WindowToReroll))
+                return false;
+
+            if (await WaitUntil(Changed, ActionTimeoutMs))
+                return true;
+        }
+
+        return false;
     }
 
     private async SyncTask<bool> FinishRun()
@@ -1014,9 +1034,29 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
         return true;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    // Clicking the overlay's own button can leave the HUD holding focus or the mouse, and clicks sent
+    // then never reach the game. A hotkey start passes straight through.
+    private async SyncTask<bool> HandBackToGame()
+    {
+        await WaitUntil(() => !Input.GetKeyState(Keys.LButton), ActionTimeoutMs);
+
+        var focused = GameController.Window.IsForeground();
+        LogMessage($"[ExileRitual] start: game focused={focused}, overlay has mouse={ImGui.GetIO().WantCaptureMouse}");
+        if (!focused)
+            SetForegroundWindow(GameController.Window.Process.MainWindowHandle);
+
+        await WaitUntil(() => GameController.Window.IsForeground() && !ImGui.GetIO().WantCaptureMouse, 1000);
+        await HumanInput.Wait(150);
+        return true;
+    }
+
     private async SyncTask<bool> AutoDeferRoutine()
     {
         _cycle = 0;
+        await HandBackToGame();
         while (_armed && _cycle < Settings.Automation.MaxCycles)
         {
             _cycle++;
@@ -1035,8 +1075,9 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
             if (!await SetDeferMode(false))
                 return Stop("defer mode did not turn off");
 
-            // Leftover tribute is spent only on the last screen; before that it is kept for rerolls.
-            if (FinalCycle() && !await Spend(DeferCost(_rows)))
+            // Buy before deferring: what is affordable now is bought now, keeping only the fees of the
+            // flagged favours that are out of reach. Optionally held back until the last screen.
+            if ((!Settings.Automation.SaveTributeForRerolls || FinalCycle()) && !await Spend(DeferCost(_rows)))
                 return Stop("a surplus purchase did not land");
 
             var before = _tribute;
@@ -1061,9 +1102,16 @@ public partial class ExileRitual : BaseSettingsPlugin<ExileRitualSettings>
 
             _autoStatus = $"cycle {_cycle} - {_tribute:N0} tribute, reserve {Reserve():N0}";
 
+            // A reroll that does not land stops the run: spending or offering now would use up
+            // tribute that the remaining rerolls need.
             if (Settings.Automation.AllowRerolls
-                && GateOpen(_tribute, RerollsLeft(), RerollCost(), Reserve()) && await Reroll())
+                && GateOpen(_tribute, RerollsLeft(), RerollCost(), Reserve()))
+            {
+                if (!await Reroll())
+                    return Stop("the reroll did not land");
+
                 continue;
+            }
 
             if (!await Spend(0))
                 return Stop("a surplus purchase did not land");

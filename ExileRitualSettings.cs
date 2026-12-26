@@ -100,6 +100,7 @@ public class AutomationSettings
     public int InstantDelayMin = 75;
     public int InstantDelayMax = 225;
     public bool AllowRerolls = false;
+    public bool SaveTributeForRerolls = false;
     public bool UseOfferedTribute = true;
     public float ReservePercent = 75f;
     public int RerollBaseCost = 1000;
